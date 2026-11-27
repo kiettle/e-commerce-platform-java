@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package order;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "order";
+
+service OrderService {
+  rpc CreateOrder (CreateOrderRequest) returns (CreateOrderResponse);
+  rpc GetOrderByCheckoutId (GetOrderByCheckoutIdRequest)
+      returns (CreateOrderResponse);
+  rpc AbortOrderCreation (AbortOrderCreationRequest)
+      returns (CreateOrderResponse);
+}
+
+message CreateOrderRequest {
+  optional int64 user_id = 1;
+  repeated CreateOrderItem items = 2;
+  optional string checkout_id = 3;
+  optional int64 cart_id = 4;
+  optional string request_hash = 5;
+  optional int32 request_hash_version = 6;
+}
+
+message GetOrderByCheckoutIdRequest {
+  optional string checkout_id = 1;
+}
+
+message AbortOrderCreationRequest {
+  optional string checkout_id = 1;
+  optional int64 cart_id = 2;
+  optional int64 user_id = 3;
+  optional string request_hash = 4;
+  optional int32 request_hash_version = 5;
+}
+
+message CreateOrderItem {
+  optional int64 product_sku_id = 1;
+  optional string product_name = 2;
+  optional int32 quantity = 3;
+  optional string sku_code = 4;
+  optional string image_url = 5;
+  optional string price_source = 6;
+  optional int64 flash_sale_id = 7;
+  optional int64 flash_sale_item_id = 8;
+  optional int64 price_minor_units = 9;
+  optional int64 regular_price_minor_units = 10;
+  google.protobuf.Timestamp flash_sale_ends_at = 11;
+  optional int64 product_id = 12;
+}
+
+message CreateOrderResponse {
+  optional int64 order_id = 1;
+  optional string status = 2;
+  optional string checkout_id = 3;
+  optional int64 cart_id = 4;
+  optional int64 user_id = 5;
+  optional string request_hash = 6;
+  optional int32 request_hash_version = 7;
+  optional OrderCreationOutcome outcome = 8;
+  OrderCreationRejection rejection = 9;
+}
+
+enum OrderCreationOutcome {
+  ORDER_CREATION_OUTCOME_UNSPECIFIED = 0;
+  ORDER_CREATION_OUTCOME_CREATED = 1;
+  ORDER_CREATION_OUTCOME_ABORTED = 2;
+  ORDER_CREATION_OUTCOME_REJECTED = 3;
+}
+
+message OrderCreationRejection {
+  optional string code = 1;
+  optional string message = 2;
+}

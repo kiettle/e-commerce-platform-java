@@ -1,0 +1,47 @@
+spring:
+  application:
+    name: product-service
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:55432/product_db
+    username: product_app
+    password: ${PRODUCT_DB_PASSWORD}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9094}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration
+    clean-disabled: true
+  grpc:
+    server:
+      address: 127.0.0.1
+      port: 9001
+      health:
+        enabled: true
+      reflection:
+        enabled: false
+
+  web:
+    error:
+      include-message: never
+      include-stacktrace: never
+
+server:
+  address: 127.0.0.1
+  port: 4001
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  structured:
+    format:
+      console: logstash

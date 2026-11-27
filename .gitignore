@@ -1,0 +1,12 @@
+target/
+.env
+.env.local
+.idea/
+.vscode/
+*.iml
+*.log
+.DS_Store
+
+# Local AI development workspaces
+.worktrees/
+.superpowers/

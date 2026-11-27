@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package ecommerce.events.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+
+message EventEnvelope {
+  string event_id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  string producer_service = 3;
+  optional string correlation_id = 4;
+  optional string causation_id = 5;
+  int32 schema_version = 6;
+
+  oneof payload {
+    ProductCreated product_created = 10;
+    FlashSaleScheduled flash_sale_scheduled = 11;
+  }
+}
+
+message ProductCreated {
+  int64 product_id = 1;
+  string name = 2;
+  repeated ProductSkuSnapshot skus = 3;
+}
+
+message ProductSkuSnapshot {
+  int64 product_sku_id = 1;
+  string sku_code = 2;
+  CatalogSkuStatus status = 3;
+  optional int32 quantity = 4;
+}
+
+enum CatalogSkuStatus {
+  CATALOG_SKU_STATUS_UNSPECIFIED = 0;
+  CATALOG_SKU_STATUS_AVAILABLE = 1;
+  CATALOG_SKU_STATUS_DISABLED = 2;
+  CATALOG_SKU_STATUS_DISCONTINUED = 3;
+}
+
+message FlashSaleScheduled {
+  int64 flash_sale_id = 1;
+  google.protobuf.Timestamp starts_at = 2;
+  google.protobuf.Timestamp ends_at = 3;
+  repeated FlashSaleItemSnapshot items = 4;
+}
+
+message FlashSaleItemSnapshot {
+  int64 flash_sale_item_id = 1;
+  int64 product_sku_id = 2;
+  int32 stock_limit = 3;
+  int32 max_quantity_per_user = 4;
+}

@@ -1,0 +1,560 @@
+Project e_commerce_clone {
+  database_type: 'PostgreSQL'
+  Note: 'Spring Boot service schema. Each DBML namespace represents a separate PostgreSQL database with tables in public. Keycloak manages its own keycloak_db schema.'
+}
+
+// Service IDs that cross database boundaries are exchanged through gRPC or events.
+// SQL comments preserve the PostgreSQL predicates for the two partial unique indexes.
+
+// Product service · product_db
+
+Enum product_db.FlashSaleStatus {
+  DRAFT
+  SCHEDULED
+  CANCELLED
+}
+
+Enum product_db.ProductOutboxStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+  PROCESSING
+}
+
+Enum product_db.ProductSkuStatus {
+  AVAILABLE
+  DISABLED
+  DISCONTINUED
+}
+
+Enum product_db.ProductStatus {
+  ACTIVE
+  INACTIVE
+  DELETED
+}
+
+Table product_db.categories {
+  id bigint [pk, increment]
+  name varchar(255) [not null]
+  slug varchar(255) [not null, unique]
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+
+  checks {
+    `id > 0` [name: 'categories_id_check']
+    `slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'` [name: 'categories_slug_format_check']
+  }
+}
+
+Table product_db.products {
+  id bigint [pk, increment]
+  name varchar(255) [not null]
+  description text
+  image_url text
+  category_id bigint [not null]
+  seller_id bigint [not null]
+  status product_db.ProductStatus [not null, default: 'ACTIVE']
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+
+  indexes {
+    (status, id) [name: 'products_status_id_idx']
+    (status, category_id, id) [name: 'products_status_category_id_id_idx']
+  }
+
+  checks {
+    `id > 0 AND category_id > 0 AND seller_id > 0` [name: 'products_ids_check']
+  }
+}
+
+Table product_db.product_skus {
+  id bigint [pk, increment]
+  product_id bigint [not null]
+  sku_code varchar(255) [not null]
+  price numeric(10,2) [not null]
+  status product_db.ProductSkuStatus [not null, default: 'AVAILABLE']
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+
+  indexes {
+    (product_id, sku_code) [unique, name: 'product_skus_product_id_sku_code_key']
+  }
+
+  checks {
+    `id > 0 AND product_id > 0` [name: 'product_skus_ids_check']
+    `price BETWEEN 0.01 AND 99999999.99` [name: 'product_skus_price_check']
+  }
+}
+
+Table product_db.flash_sales {
+  id bigint [pk, increment]
+  name varchar(255) [not null]
+  starts_at timestamptz(3) [not null]
+  ends_at timestamptz(3) [not null]
+  status product_db.FlashSaleStatus [not null, default: 'DRAFT']
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+  description text
+  created_by bigint [not null]
+
+  indexes {
+    (status, starts_at, ends_at) [name: 'flash_sales_status_starts_at_ends_at_idx']
+  }
+
+  checks {
+    `id > 0 AND created_by > 0` [name: 'flash_sales_ids_check']
+    `ends_at > starts_at` [name: 'flash_sales_time_window_check']
+  }
+}
+
+Table product_db.flash_sale_items {
+  id bigint [pk, increment]
+  flash_sale_id bigint [not null]
+  product_sku_id bigint [not null]
+  regular_price numeric(10,2) [not null]
+  sale_price numeric(10,2) [not null]
+  quantity integer [not null]
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+  max_quantity_per_user integer [not null, default: 1]
+
+  indexes {
+    (flash_sale_id, product_sku_id) [unique, name: 'flash_sale_items_flash_sale_id_product_sku_id_key']
+    product_sku_id [name: 'flash_sale_items_product_sku_id_idx']
+  }
+
+  checks {
+    `id > 0 AND flash_sale_id > 0 AND product_sku_id > 0` [name: 'flash_sale_items_ids_check']
+    `quantity > 0` [name: 'flash_sale_items_quantity_check']
+    `regular_price BETWEEN 0.01 AND 99999999.99` [name: 'flash_sale_items_regular_price_check']
+    `sale_price >= 0.01 AND sale_price < regular_price` [name: 'flash_sale_items_sale_price_check']
+    `max_quantity_per_user = 1` [name: 'flash_sale_items_max_quantity_per_user_check']
+  }
+}
+
+Table product_db.product_outbox_events {
+  id uuid [pk, note: 'Event UUID supplied by the publisher service.']
+  aggregate_id bigint [not null]
+  event_type varchar(100) [not null]
+  schema_version integer [not null, default: 1]
+  partition_key varchar(255) [not null]
+  destination_topic varchar(255) [not null]
+  occurred_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  correlation_id text
+  causation_id text
+  payload jsonb [not null]
+  status product_db.ProductOutboxStatus [not null, default: 'PENDING']
+  attempt_count integer [not null, default: 0]
+  next_attempt_at timestamptz(3) [default: `CURRENT_TIMESTAMP`]
+  last_error text
+  lease_owner varchar(255)
+  lease_until timestamptz(3)
+  published_at timestamptz(3)
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+  aggregate_type varchar(100) [not null]
+  aggregate_version integer [not null]
+
+  indexes {
+    lease_until [name: 'product_outbox_events_lease_until_idx']
+    (aggregate_id, occurred_at) [name: 'product_outbox_events_aggregate_id_occurred_at_idx']
+    (status, next_attempt_at, created_at, id) [name: 'product_outbox_events_status_next_attempt_at_created_at_id_idx']
+    (status, lease_until, created_at, id) [name: 'product_outbox_events_status_lease_until_created_at_id_idx']
+    (aggregate_type, aggregate_id, aggregate_version) [unique, name: 'product_outbox_events_aggregate_identity_key']
+  }
+
+  checks {
+    `aggregate_id > 0 AND aggregate_version > 0 AND schema_version > 0` [name: 'product_outbox_events_identity_check']
+    `attempt_count >= 0` [name: 'product_outbox_events_attempt_count_check']
+  }
+}
+
+Ref products_category_id_fkey: product_db.products.category_id > product_db.categories.id [delete: restrict, update: cascade]
+Ref product_skus_product_id_fkey: product_db.product_skus.product_id > product_db.products.id [delete: restrict, update: cascade]
+Ref flash_sale_items_flash_sale_id_fkey: product_db.flash_sale_items.flash_sale_id > product_db.flash_sales.id [delete: cascade, update: cascade]
+Ref flash_sale_items_product_sku_id_fkey: product_db.flash_sale_items.product_sku_id > product_db.product_skus.id [delete: restrict, update: cascade]
+
+// Inventory service · inventory_db
+
+Enum inventory_db.InventoryStockStatus {
+  ACTIVE
+  INACTIVE
+}
+
+Enum inventory_db.StockReservationStatus {
+  RESERVED
+  RELEASED
+  COMMITTED
+}
+
+Enum inventory_db.StockReservationOutcome {
+  RESERVED
+  REJECTED
+}
+
+Enum inventory_db.StockTransactionType {
+  INITIALIZE
+  RESERVE
+  RELEASE
+  COMMIT
+}
+
+Table inventory_db.inventory_stocks {
+  id bigint [pk, increment]
+  product_id bigint [not null]
+  product_sku_id bigint [not null]
+  sku_code varchar(255) [not null]
+  status inventory_db.InventoryStockStatus [not null, default: 'ACTIVE']
+  available_quantity integer [not null]
+  reserved_quantity integer [not null, default: 0]
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+
+  indexes {
+    product_sku_id [unique, name: 'inventory_stocks_product_sku_id_key']
+    product_id [name: 'inventory_stocks_product_id_idx']
+    status [name: 'inventory_stocks_status_idx']
+  }
+
+  checks {
+    `id > 0 AND product_id > 0 AND product_sku_id > 0` [name: 'inventory_stocks_ids_check']
+    `available_quantity >= 0 AND reserved_quantity >= 0 AND available_quantity::bigint + reserved_quantity <= 2147483647` [name: 'inventory_stocks_counters_check']
+  }
+}
+
+Table inventory_db.flash_sale_stocks {
+  id bigint [pk, increment]
+  flash_sale_id bigint [not null]
+  flash_sale_item_id bigint [not null]
+  product_sku_id bigint [not null]
+  quantity_limit integer [not null]
+  starts_at timestamptz(3) [not null]
+  ends_at timestamptz(3) [not null]
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+  user_limit integer [not null, default: 1]
+  reserved_quantity integer [not null, default: 0]
+  sold_quantity integer [not null, default: 0]
+
+  indexes {
+    flash_sale_item_id [unique, name: 'flash_sale_stocks_flash_sale_item_id_key']
+    (flash_sale_id, product_sku_id) [unique, name: 'flash_sale_stocks_flash_sale_id_product_sku_id_key']
+    flash_sale_id [name: 'flash_sale_stocks_flash_sale_id_idx']
+    (product_sku_id, starts_at, ends_at) [name: 'flash_sale_stocks_product_sku_id_starts_at_ends_at_idx']
+  }
+
+  checks {
+    `id > 0 AND flash_sale_id > 0 AND flash_sale_item_id > 0 AND product_sku_id > 0` [name: 'flash_sale_stocks_ids_check']
+    `quantity_limit > 0` [name: 'flash_sale_stocks_quantity_limit_check']
+    `starts_at < ends_at` [name: 'flash_sale_stocks_time_check']
+    `reserved_quantity >= 0 AND sold_quantity >= 0 AND (reserved_quantity::bigint + sold_quantity) <= quantity_limit` [name: 'flash_sale_stocks_counters_check']
+    `user_limit = 1` [name: 'flash_sale_stocks_user_limit_check']
+  }
+}
+
+Table inventory_db.stock_reservation_checkouts {
+  cart_id bigint [pk]
+  checkout_id uuid [not null]
+  user_id bigint [not null]
+  normalized_items jsonb [not null, note: 'Immutable normalized items in ascending SKU ID order.']
+  outcome inventory_db.StockReservationOutcome [not null]
+  rejection_code varchar(100)
+  rejection_message text [note: 'Sanitized business rejection for replay.']
+
+  indexes {
+    checkout_id [unique, name: 'stock_reservation_checkouts_checkout_id_key']
+    (cart_id, checkout_id) [unique, name: 'stock_reservation_checkouts_cart_checkout_key']
+  }
+
+  checks {
+    `cart_id > 0 AND user_id > 0` [name: 'stock_reservation_checkouts_ids_check']
+    `CASE WHEN jsonb_typeof(normalized_items) = 'array' THEN jsonb_array_length(normalized_items) > 0 ELSE false END` [name: 'stock_reservation_checkouts_items_check']
+    `(outcome = 'RESERVED' AND rejection_code IS NULL AND rejection_message IS NULL) OR (outcome = 'REJECTED' AND rejection_code IS NOT NULL AND rejection_message IS NOT NULL)` [name: 'stock_reservation_checkouts_outcome_check']
+  }
+}
+
+Table inventory_db.stock_reservations {
+  id bigint [pk, increment]
+  cart_id bigint [not null]
+  product_sku_id bigint [not null]
+  quantity integer [not null]
+  status inventory_db.StockReservationStatus [not null, default: 'RESERVED']
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+  released_at timestamptz(3)
+  checkout_id uuid [not null]
+  user_id bigint [not null]
+  flash_sale_id bigint
+  flash_sale_item_id bigint
+
+  indexes {
+    (cart_id, product_sku_id) [unique, name: 'stock_reservations_cart_id_product_sku_id_key']
+    (status, created_at, id) [name: 'stock_reservations_status_created_at_id_idx']
+    checkout_id [name: 'stock_reservations_checkout_id_idx']
+    (user_id, flash_sale_item_id) [name: 'stock_reservations_user_id_flash_sale_item_id_idx']
+  }
+
+  // CREATE UNIQUE INDEX "stock_reservations_active_user_sale_item_key" ON "stock_reservations" (user_id, flash_sale_item_id)
+  // WHERE flash_sale_item_id IS NOT NULL AND status IN ('RESERVED', 'COMMITTED');
+  Note: 'A partial unique index allows one RESERVED or COMMITTED reservation per user and flash-sale item.'
+
+  checks {
+    `id > 0 AND cart_id > 0 AND product_sku_id > 0 AND user_id > 0` [name: 'stock_reservations_ids_check']
+    `quantity > 0` [name: 'stock_reservations_quantity_check']
+    `(flash_sale_id IS NULL AND flash_sale_item_id IS NULL) OR (flash_sale_id IS NOT NULL AND flash_sale_id > 0 AND flash_sale_item_id IS NOT NULL AND flash_sale_item_id > 0 AND quantity = 1)` [name: 'stock_reservations_sale_context_check']
+    `(status = 'RELEASED') = (released_at IS NOT NULL)` [name: 'stock_reservations_released_at_check']
+  }
+}
+
+Table inventory_db.stock_transactions {
+  id bigint [pk, increment]
+  product_sku_id bigint [not null]
+  cart_id bigint
+  type inventory_db.StockTransactionType [not null]
+  quantity integer [not null]
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    product_sku_id [name: 'stock_transactions_product_sku_id_idx']
+    cart_id [name: 'stock_transactions_cart_id_idx']
+  }
+
+  checks {
+    `id > 0 AND product_sku_id > 0` [name: 'stock_transactions_ids_check']
+    `(type = 'INITIALIZE' AND cart_id IS NULL AND quantity >= 0) OR (type <> 'INITIALIZE' AND cart_id IS NOT NULL AND cart_id > 0 AND quantity > 0)` [name: 'stock_transactions_movement_check']
+  }
+}
+
+Table inventory_db.processed_events {
+  event_id uuid [pk]
+  event_type varchar(50) [not null]
+  schema_version integer [not null]
+  fingerprint_revision integer [not null, default: 1]
+  payload_hash char(64) [not null]
+  processed_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+
+  checks {
+    `schema_version > 0` [name: 'processed_events_schema_version_check']
+    `fingerprint_revision > 0` [name: 'processed_events_fingerprint_revision_check']
+    `payload_hash ~ '^[0-9a-f]{64}$'` [name: 'processed_events_payload_hash_format_check']
+  }
+}
+
+Ref stock_reservations_product_sku_id_fkey: inventory_db.stock_reservations.product_sku_id > inventory_db.inventory_stocks.product_sku_id [delete: restrict, update: cascade]
+Ref stock_reservations_flash_sale_item_id_fkey: inventory_db.stock_reservations.flash_sale_item_id > inventory_db.flash_sale_stocks.flash_sale_item_id [delete: restrict, update: cascade]
+Ref stock_reservations_checkout_fkey: inventory_db.stock_reservations.(cart_id, checkout_id) > inventory_db.stock_reservation_checkouts.(cart_id, checkout_id) [delete: restrict, update: restrict]
+Ref stock_transactions_product_sku_id_fkey: inventory_db.stock_transactions.product_sku_id > inventory_db.inventory_stocks.product_sku_id [delete: restrict, update: cascade]
+
+// Cart service · cart_db
+
+Enum cart_db.CartItemPriceSource {
+  REGULAR
+  FLASH_SALE
+}
+
+Enum cart_db.CartStatus {
+  ACTIVE
+  CHECKED_OUT
+  ABANDONED
+}
+
+Enum cart_db.CheckoutStatus {
+  STARTED
+  STOCK_RESERVED
+  ORDER_CONFIRMED
+  COMPLETED
+  COMPENSATING
+  FAILED
+  RECONCILIATION_REQUIRED
+  INVESTIGATION_REQUIRED
+  STOCK_COMMITTED
+}
+
+Enum cart_db.ReconciliationAction {
+  VALIDATE_CATALOG
+  RESERVE_STOCK
+  CHECK_ORDER
+  ABORT_ORDER
+  RELEASE_STOCK
+  COMPLETE_CART
+  COMMIT_STOCK
+}
+
+Table cart_db.carts {
+  id bigint [pk, increment]
+  user_id bigint [not null]
+  status cart_db.CartStatus [not null, default: 'ACTIVE']
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+
+  indexes {
+    user_id [name: 'carts_user_id_idx']
+    status [name: 'carts_status_idx']
+  }
+
+  // CREATE UNIQUE INDEX "carts_user_id_active_key" ON "carts" (user_id)
+  // WHERE status = 'ACTIVE';
+  Note: 'A partial unique index allows one ACTIVE cart per user.'
+
+  checks {
+    `id > 0 AND user_id > 0` [name: 'carts_ids_check']
+  }
+}
+
+Table cart_db.cart_items {
+  id bigint [pk, increment]
+  cart_id bigint [not null]
+  product_id bigint [not null]
+  product_name varchar(255) [not null]
+  image_url text
+  product_sku_id bigint [not null]
+  sku_code varchar(255) [not null]
+  price numeric(10,2) [not null]
+  quantity integer [not null]
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+  flash_sale_id bigint
+  flash_sale_item_id bigint
+  regular_price numeric(10,2) [not null]
+  price_source cart_db.CartItemPriceSource [not null, default: 'REGULAR']
+  sale_ends_at timestamptz(3)
+  max_per_user_quantity integer
+
+  indexes {
+    (cart_id, product_sku_id) [unique, name: 'cart_items_cart_id_product_sku_id_key']
+    cart_id [name: 'cart_items_cart_id_idx']
+    product_sku_id [name: 'cart_items_product_sku_id_idx']
+    flash_sale_id [name: 'cart_items_flash_sale_id_idx']
+  }
+
+  checks {
+    `id > 0 AND cart_id > 0 AND product_id > 0 AND product_sku_id > 0` [name: 'cart_items_ids_check']
+    `price BETWEEN 0.01 AND 99999999.99 AND regular_price BETWEEN 0.01 AND 99999999.99` [name: 'cart_items_prices_check']
+    `quantity > 0 AND price * quantity <= 99999999.99` [name: 'cart_items_subtotal_check']
+    `(price_source = 'REGULAR' AND price = regular_price AND flash_sale_id IS NULL AND flash_sale_item_id IS NULL AND sale_ends_at IS NULL AND max_per_user_quantity IS NULL) OR (price_source = 'FLASH_SALE' AND price < regular_price AND flash_sale_id IS NOT NULL AND flash_sale_id > 0 AND flash_sale_item_id IS NOT NULL AND flash_sale_item_id > 0 AND sale_ends_at IS NOT NULL AND max_per_user_quantity IS NOT NULL AND max_per_user_quantity = 1 AND quantity <= max_per_user_quantity)` [name: 'cart_items_price_source_context_check']
+  }
+}
+
+Table cart_db.checkout_attempts {
+  id uuid [pk, note: 'UUID generated by Cart.']
+  user_id bigint [not null]
+  cart_id bigint [not null]
+  idempotency_key uuid [not null]
+  request_hash char(64) [not null]
+  items_snapshot jsonb [not null]
+  status cart_db.CheckoutStatus [not null, default: 'STARTED']
+  order_id bigint
+  revision bigint [not null, default: 0, note: 'Incremented on guarded progress and lease updates.']
+  retry_count integer [not null, default: 0]
+  next_retry_at timestamptz(3)
+  last_error text [note: 'Sanitized operational diagnostics.']
+  reconciliation_action cart_db.ReconciliationAction [note: 'Persist VALIDATE_CATALOG for a new attempt.']
+  lease_owner text
+  lease_until timestamptz(3)
+  failure_code varchar(100)
+  failure_message text [note: 'Sanitized business message.']
+  failure_status varchar(50) [note: 'Canonical gRPC status for terminal replay.']
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+  request_hash_version integer [not null, note: 'Write supported version 1 explicitly.']
+
+  indexes {
+    cart_id [unique, name: 'checkout_attempts_cart_id_key']
+    (user_id, idempotency_key) [unique, name: 'checkout_attempts_user_id_idempotency_key_key']
+    (status, next_retry_at) [name: 'checkout_attempts_status_next_retry_at_idx']
+  }
+
+  checks {
+    `cart_id > 0 AND user_id > 0 AND (order_id IS NULL OR order_id > 0)` [name: 'checkout_attempts_ids_check']
+    `request_hash ~ '^[0-9a-f]{64}$' AND request_hash_version = 1` [name: 'checkout_attempts_hash_check']
+    `revision >= 0 AND retry_count >= 0` [name: 'checkout_attempts_counters_check']
+    `status <> 'INVESTIGATION_REQUIRED' OR (reconciliation_action IS NOT NULL AND reconciliation_action IN ('CHECK_ORDER', 'ABORT_ORDER'))` [name: 'checkout_attempts_investigation_check']
+    `CASE WHEN status = 'FAILED' OR (status <> 'INVESTIGATION_REQUIRED' AND reconciliation_action IN ('ABORT_ORDER', 'RELEASE_STOCK')) THEN failure_code IS NOT NULL AND failure_message IS NOT NULL AND failure_status IS NOT NULL ELSE failure_code IS NULL AND failure_message IS NULL AND failure_status IS NULL END` [name: 'checkout_attempts_failure_check']
+  }
+}
+
+Ref cart_items_cart_id_fkey: cart_db.cart_items.cart_id > cart_db.carts.id [delete: cascade, update: cascade]
+Ref checkout_attempts_cart_id_fkey: cart_db.carts.id - cart_db.checkout_attempts.cart_id [delete: restrict, update: cascade]
+
+// Order service · order_db
+
+Enum order_db.OrderStatus {
+  CREATED
+}
+
+Enum order_db.OrderCheckoutDecision {
+  CREATED
+  ABORTED
+}
+
+Table order_db.orders {
+  id bigint [pk, increment]
+  user_id bigint [not null]
+  total_amount numeric(10,2) [not null]
+  status order_db.OrderStatus [not null, default: 'CREATED']
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+  checkout_id uuid [not null]
+  cart_id bigint [not null]
+  request_hash char(64) [not null]
+  request_hash_version integer [not null, note: 'Write supported version 1 explicitly.']
+
+  indexes {
+    checkout_id [unique, name: 'orders_checkout_id_key']
+  }
+
+  checks {
+    `id > 0 AND cart_id > 0 AND user_id > 0` [name: 'orders_ids_check']
+    `request_hash ~ '^[0-9a-f]{64}$' AND request_hash_version = 1` [name: 'orders_hash_check']
+    `total_amount BETWEEN 0.01 AND 99999999.99` [name: 'orders_total_amount_check']
+  }
+}
+
+Table order_db.order_checkout_decisions {
+  checkout_id uuid [pk]
+  cart_id bigint [not null]
+  user_id bigint [not null]
+  request_hash char(64) [not null]
+  request_hash_version integer [not null]
+  decision order_db.OrderCheckoutDecision [not null]
+  order_id bigint [unique]
+
+  checks {
+    `cart_id > 0 AND user_id > 0` [name: 'order_checkout_decisions_ids_check']
+    `request_hash ~ '^[0-9a-f]{64}$' AND request_hash_version = 1` [name: 'order_checkout_decisions_hash_check']
+    `(decision = 'CREATED' AND order_id IS NOT NULL AND order_id > 0) OR (decision = 'ABORTED' AND order_id IS NULL)` [name: 'order_checkout_decisions_order_check']
+  }
+}
+
+Table order_db.order_items {
+  id bigint [pk, increment]
+  order_id bigint [not null]
+  product_id bigint [not null]
+  product_name varchar(255) [not null]
+  product_sku_id bigint [not null]
+  sku_code varchar(255) [not null]
+  image_url text
+  price numeric(10,2) [not null]
+  quantity integer [not null]
+  created_at timestamptz(3) [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at timestamptz(3) [not null]
+  regular_price numeric(10,2) [not null]
+  price_source varchar(32) [not null]
+  flash_sale_id bigint
+  flash_sale_item_id bigint
+  sale_ends_at timestamptz(3)
+
+  indexes {
+    (order_id, product_sku_id) [unique, name: 'order_items_order_id_product_sku_id_key']
+  }
+
+  checks {
+    `id > 0 AND order_id > 0 AND product_id > 0 AND product_sku_id > 0` [name: 'order_items_ids_check']
+    `price BETWEEN 0.01 AND 99999999.99 AND regular_price BETWEEN 0.01 AND 99999999.99` [name: 'order_items_prices_check']
+    `quantity > 0 AND price * quantity <= 99999999.99` [name: 'order_items_subtotal_check']
+    `(price_source = 'REGULAR' AND price = regular_price AND flash_sale_id IS NULL AND flash_sale_item_id IS NULL AND sale_ends_at IS NULL) OR (price_source = 'FLASH_SALE' AND price < regular_price AND quantity = 1 AND flash_sale_id IS NOT NULL AND flash_sale_id > 0 AND flash_sale_item_id IS NOT NULL AND flash_sale_item_id > 0 AND sale_ends_at IS NOT NULL)` [name: 'order_items_price_source_context_check']
+  }
+}
+
+Ref order_checkout_decisions_order_id_fkey: order_db.order_checkout_decisions.order_id > order_db.orders.id [delete: restrict, update: restrict]
+Ref order_items_order_id_fkey: order_db.order_items.order_id > order_db.orders.id [delete: cascade, update: cascade]

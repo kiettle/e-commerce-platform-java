@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8080/realms/ecommerce}
+          audiences:
+            - ecommerce-gateway
+
+  web:
+    error:
+      include-message: never
+      include-stacktrace: never
+
+server:
+  address: 127.0.0.1
+  port: 4000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  structured:
+    format:
+      console: logstash

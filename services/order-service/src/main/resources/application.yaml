@@ -1,0 +1,45 @@
+spring:
+  application:
+    name: order-service
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:55432/order_db
+    username: order_app
+    password: ${ORDER_DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration
+    clean-disabled: true
+  grpc:
+    server:
+      address: 127.0.0.1
+      port: 9004
+      health:
+        enabled: true
+      reflection:
+        enabled: false
+
+  web:
+    error:
+      include-message: never
+      include-stacktrace: never
+
+server:
+  address: 127.0.0.1
+  port: 4004
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  structured:
+    format:
+      console: logstash
