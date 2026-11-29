@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package product;
+
+option java_multiple_files = true;
+option java_package = "product";
+
+service ProductService {
+  rpc CreateCategory (CreateCategoryRequest) returns (Category);
+  rpc ListCategories (ListCategoriesRequest) returns (ListCategoriesResponse);
+}
+
+message CreateCategoryRequest {
+  string name = 1;
+  optional string slug = 2;
+}
+
+message Category {
+  int64 id = 1;
+  string name = 2;
+  string slug = 3;
+}
+
+message ListCategoriesRequest {}
+
+message ListCategoriesResponse {
+  repeated Category categories = 1;
+}

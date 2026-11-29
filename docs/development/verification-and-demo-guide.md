@@ -23,6 +23,35 @@ checks in Phase 5 and storefront checks in Phase 6. Follow the
 | 6. Storefront integration | Phase 5 stack and storefront | [Browser sign-in and checkout](../services/gateway-design.md#phase-6-verification) |
 | 7. Full-stack verification | Clean local stack | [Demo](#run-the-local-demo), [recovery](#inject-failures-and-verify-recovery), and [concurrency](#concurrency-smoke-and-completion-evidence) |
 
+During a subphase, start with the dependencies that its behavior needs and
+smoke-test its normal entry points. At service closeout, check the complete
+service and its applicable recovery and concurrency scenarios. See the
+[Product closeout](../superpowers/plans/2026-11-28-phase-1-product-service.md#phase-111--product-service-final-verification)
+for the Phase 1 stack and evidence.
+
+## Developer walkthrough
+
+After code review and verification, give the developer a handoff for manual
+review of the subphase.
+
+- **Feature summary.** Describe the behavior, requirements satisfied, and
+  work deferred to later subphases.
+- **Code reading guide.** List the important files and classes in reading
+  order. Explain their responsibilities, relationships, and non-obvious code.
+- **Execution flow.** Trace the request through the gRPC or HTTP adapter,
+  use case, domain, persistence adapter, and database transaction. Include
+  event creation, external calls, or worker execution where applicable. Use
+  a diagram when it clarifies the flow.
+- **Technical explanations.** Explain the concepts, why the implementation
+  fits, and any meaningful alternatives. Relate them to Node.js or NestJS
+  where that helps. For concurrency, state the invariant, race, and enforcement.
+- **Testing.** Explain the important cases, guarantees, and choice of test
+  level. Give focused rerun commands, actual verification results, and blocked checks.
+- **Understanding and review.** Give three to five focused questions, record
+  issues, limitations, and deviations, and suggest a single-line commit message.
+
+Stop for questions, revisions, and manual approval before proceeding.
+
 ## Run the local demo
 
 Use an isolated local stack with one seeded Keycloak `ADMIN` account and at

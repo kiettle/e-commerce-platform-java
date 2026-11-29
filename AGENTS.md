@@ -93,15 +93,21 @@ Prefer simple solutions with explicit guarantees over clever abstractions.
 ## Development Workflow
 
 - Use relevant Superpowers skills for planning, implementation (including TDD), review, and debugging.
-- Follow the development roadmap and implement one approved feature at a time.
+- Follow the roadmap's [incremental development workflow](docs/development/development-roadmap.md#incremental-development-workflow).
+  Obtain explicit approval for each feature-level subphase before implementing it.
+  Approval covers its tasks. Phase approval grants planning scope only.
 - Reuse existing designs; brainstorm only unresolved requirements and decisions.
 - Save feature-specific specs and plans under `docs/superpowers/`.
-- Obtain approval for non-trivial designs and plans before implementation.
+- Obtain approval for non-trivial designs before implementation.
 - Use subagent-driven development selectively for complex implementations.
 - Use systematic debugging to identify root causes before applying fixes.
 - Verify unfamiliar library APIs and review changes for correctness and scope.
 - Preserve unrelated workspace changes and update affected documentation.
-- Commit, push, merge, or perform destructive Git operations only when requested.
+- Consult `codex/reference-product-phase-1` only on explicit request or with approval
+  for a difficult decision. Follow the approved designs and current plan.
+  Preserve the reference branch and rebuild features independently.
+- Commit only with explicit authorization. Push, merge, or perform destructive Git
+  operations only when requested.
 - Use short, descriptive, single-line commit messages following repository conventions.
 
 ## Definition of Done
@@ -120,6 +126,9 @@ Code that compiles and passes tests is not necessarily finished.
 
 ## Handoff
 
+- End each subphase with the [developer walkthrough](docs/development/verification-and-demo-guide.md#developer-walkthrough).
+  Stop for manual review and completion approval. Obtain explicit approval for
+  the next subphase before starting it.
 - Explain what changed, why, and what you actually verified.
 - Report material decisions, trade-offs, assumptions, and blocked checks.
 - For concurrency-sensitive changes, state the invariant, race, and enforcement mechanism.

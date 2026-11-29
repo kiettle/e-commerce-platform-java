@@ -18,6 +18,15 @@ release, check compatibility against the released contract and reserve
 retired Protobuf numbers and names. Dedicated contract-testing frameworks
 are deferred. See [AGENTS.md](../../AGENTS.md) for test design and delivery rules.
 
+For each subphase, verify the affected module and its changed entry points.
+Verify rollback from a separate database transaction and exercise races
+with independent PostgreSQL transactions. Use an injected clock for time
+boundaries and a real Kafka broker when publication is in scope. Run the
+full reactor when shared contracts or architecture checks change and at the
+service closeout specified in the plan.
+Record the commands and outcomes in the
+[developer walkthrough](verification-and-demo-guide.md#developer-walkthrough).
+
 ```bash
 ./mvnw test
 ./mvnw -pl services/order-service -am verify

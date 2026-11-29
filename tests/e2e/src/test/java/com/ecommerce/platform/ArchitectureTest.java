@@ -30,7 +30,7 @@ class ArchitectureTest {
             .should().dependOnClassesThat().resideInAnyPackage(
                 "org.springframework..", "jakarta.persistence..", "org.hibernate..",
                 "io.grpc..", "com.google.protobuf..", "org.apache.kafka..",
-                "ecommerce.events.v1..", "order..",
+                "ecommerce.events.v1..", "order..", "product..",
                 "java.sql..", "javax.sql..", "..application..", "..adapter..", "..config..")
             .allowEmptyShould(true)
             .check(CLASSES);
@@ -40,7 +40,7 @@ class ArchitectureTest {
     void applicationWorksThroughPorts() {
         noClasses().that().resideInAPackage("..application..")
             .should().dependOnClassesThat().resideInAnyPackage("..adapter..", "io.grpc..",
-                "com.google.protobuf..", "ecommerce.events.v1..", "order..", "org.apache.kafka..")
+                "com.google.protobuf..", "ecommerce.events.v1..", "order..", "product..", "org.apache.kafka..")
             .allowEmptyShould(true)
             .check(CLASSES);
     }
